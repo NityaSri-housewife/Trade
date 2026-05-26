@@ -60,6 +60,33 @@ def _load_credentials():
 CLIENT_ID, ACCESS_TOKEN = _load_credentials()
 
 
+def _load_telegram():
+    try:
+        tok = st.secrets.get("TELEGRAM_BOT_TOKEN", "") or st.secrets.get("telegram", {}).get("bot_token", "")
+        chat = st.secrets.get("TELEGRAM_CHAT_ID", "") or st.secrets.get("telegram", {}).get("chat_id", "")
+        if isinstance(chat, (int, float)):
+            chat = str(int(chat))
+        return str(tok).strip(), str(chat).strip()
+    except Exception:
+        return "", ""
+
+
+TG_TOKEN, TG_CHAT = _load_telegram()
+
+
+def notify_telegram(msg):
+    if not TG_TOKEN or not TG_CHAT:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+            json={"chat_id": TG_CHAT, "text": msg, "parse_mode": "HTML"},
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
 def _headers():
     return {
         "Accept": "application/json",
@@ -389,6 +416,11 @@ def monitor(spot, ltp):
             t["entry_fill_spot"] = spot
             st.session_state["trade"] = t
             save_trade_db(t)
+            notify_telegram(
+                f"🟢 <b>TRADE ENTERED</b> {'(LIVE)' if live else '(DRY)'}\n"
+                f"{t['instrument']} {t['strike']:.0f}{t['type']} · {t['lots']} lot(s)/{t['qty']} qty\n"
+                f"Entry ~₹{ltp:.2f} · NIFTY spot ₹{spot:,.0f} · {datetime.now(IST).strftime('%H:%M:%S IST')}"
+            )
         return
 
     # EXIT (target / stop-loss)
@@ -423,6 +455,12 @@ def _exit(t, reason, spot, ltp, live):
     t["exit_ltp"] = ltp
     st.session_state["trade"] = t
     save_trade_db(t)
+    _emoji = {"TARGET": "✅", "STOP-LOSS": "🛑", "MANUAL": "⏹"}.get(reason, "⚪")
+    notify_telegram(
+        f"{_emoji} <b>TRADE EXIT — {reason}</b> {'(LIVE)' if live else '(DRY)'}\n"
+        f"{t['instrument']} {t['strike']:.0f}{t['type']} · {t['lots']} lot(s)/{t['qty']} qty\n"
+        f"Exit ~₹{ltp:.2f} · NIFTY spot ₹{spot:,.0f} · {datetime.now(IST).strftime('%H:%M:%S IST')}"
+    )
 
 
 # ── UI ─────────────────────────────────────────────────────────────────────
